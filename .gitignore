@@ -1,0 +1,32 @@
+# Rust builds
+/target/
+/Piston.exe
+*.log
+
+# Python environment, MSST source and caches (setup.ps1 recreates them)
+/work/
+/models/
+__pycache__/
+*.pyc
+
+# Snapshots for design review (local; attach the ones that matter to the pull request)
+/shots/*
+!/shots/.gitkeep
+
+# Run output and local test files
+/backend/results/
+*.part
+*.bmp
+*.wav
+*.mp3
+*.flac
+
+# Captures the real screen (other windows end up in the image); use tools\snap.cmd instead
+/tools/shot.ps1
+
+# Editor and OS clutter
+.vs/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db

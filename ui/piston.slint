@@ -1,0 +1,629 @@
+// Piston main window. Geometry follows the Figma frame (designed @2x, 1386 x 1665),
+// so every number here is the Figma value divided by two, multiplied by `u`.
+
+/// `missing` is the download size ("268 MB") of a model not downloaded yet, else empty.
+export struct ModelRow { name: string, detail: string, selected: bool, missing: string }
+export struct TaskRow { name: string, nested: bool, available: bool }
+
+global Palette {
+    // Small type needs extra tracking: at 8-10 px Segoe UI glyphs touch.
+    out property <float> caption-size: 9;
+    out property <length> caption-tracking: 0.25px;
+    out property <length> small-tracking: 0.15px;
+    out property <color> text: #ffffff;
+    out property <color> muted: #ffffffb3;
+    out property <color> faint: #ffffff66;
+    out property <color> line: #ffffff4d;
+    out property <color> panel: #ffffff0d;
+    out property <color> hover: #ffffff14;
+    out property <color> press: #ffffff26;
+    out property <color> well: #00000066;
+    out property <color> accent: #d4851d;
+    out property <color> accent-text: #e39a3b;
+}
+
+component Button inherits Rectangle {
+    in property <string> label;
+    in property <length> font-size: 14px;
+    in property <bool> enabled: true;
+    in property <bool> accent;
+    in property <brush> fill: Palette.panel;
+    in property <length> radius: 8px;
+    /// 0..1 fills the button from the left; negative hides the fill.
+    in property <float> progress: -1;
+    callback clicked;
+    border-radius: root.radius;
+    border-width: 0.5px;
+    border-color: focus.has-focus ? Palette.accent : Palette.line;
+    background: root.accent
+        ? (!root.enabled ? #d4851d80 : touch.pressed ? #c47817 : touch.has-hover ? #de9030 : Palette.accent)
+        : (!root.enabled ? root.fill : touch.pressed ? Palette.press : touch.has-hover ? Palette.hover : root.fill);
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-enabled: root.enabled;
+    accessible-action-default => { if root.enabled { root.clicked(); } }
+    forward-focus: focus;
+    focus := FocusScope {
+        enabled: root.enabled;
+        key-pressed(event) => {
+            if event.text == Key.Space || event.text == Key.Return {
+                root.clicked();
+                return accept;
+            }
+            return reject;
+        }
+    }
+    // Inset progress bar; its radius is the button's minus the inset (concentric).
+    property <length> inset: 3px;
+    if root.progress > 0: Rectangle {
+        property <length> r: max(0px, root.radius - root.inset);
+        x: root.inset; y: root.inset; height: parent.height - 2 * root.inset;
+        width: max(2 * self.r, (parent.width - 2 * root.inset) * clamp(root.progress, 0, 1));
+        border-radius: self.r;
+        background: Palette.accent;
+        animate width { duration: 400ms; }
+    }
+    Text {
+        width: parent.width; height: parent.height;
+        text: root.label; font-size: root.font-size;
+        color: root.enabled ? Palette.text : Palette.faint;
+        horizontal-alignment: center; vertical-alignment: center;
+        overflow: elide;
+    }
+    touch := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.clicked(); }
+    }
+    @children
+}
+
+component Dropdown inherits Rectangle {
+    in property <[string]> options;
+    in property <int> current;
+    in property <bool> enabled: true;
+    in property <length> u: 1px;
+    callback chosen(int);
+    width: label.preferred-width + 22 * root.u;
+    height: 18 * root.u;
+    border-radius: 4 * root.u;
+    border-width: 0.25px;
+    border-color: Palette.line;
+    background: area.has-hover && root.enabled ? Palette.hover : Palette.well;
+    accessible-role: combobox;
+    accessible-value: root.options[root.current];
+    label := Text {
+        x: 7 * root.u; y: (parent.height - self.height) / 2;
+        text: root.options[root.current]; font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.text;
+    }
+    Image {
+        source: @image-url("../assets/caret.svg");
+        x: parent.width - 10 * root.u; y: 8 * root.u;
+        width: 3 * root.u; height: 3 * root.u;
+    }
+    area := TouchArea {
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { menu.show(); }
+    }
+    menu := PopupWindow {
+        x: parent.width - self.width; y: parent.height + 4 * root.u;
+        width: max(parent.width, 72 * root.u);
+        Rectangle {
+            background: #161616; border-radius: 6 * root.u;
+            border-width: 0.5px; border-color: Palette.line;
+            VerticalLayout {
+                padding: 3 * root.u; spacing: 1 * root.u;
+                for option[i] in root.options: Rectangle {
+                    height: 20 * root.u; border-radius: 4 * root.u;
+                    background: pick.has-hover ? Palette.hover : transparent;
+                    Text {
+                        x: 6 * root.u; y: (parent.height - self.height) / 2;
+                        text: option; font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px);
+                        color: i == root.current ? Palette.accent-text : Palette.text;
+                    }
+                    pick := TouchArea { mouse-cursor: pointer; clicked => { root.chosen(i); } }
+                }
+            }
+        }
+    }
+}
+
+component OverlapControl inherits Rectangle {
+    in property <[int]> options;
+    in property <int> index;
+    in property <bool> enabled;
+    in property <length> u: 1px;
+    callback choose(int);
+    callback reset;
+    width: 169 * root.u; height: 67 * root.u;
+    border-radius: 16 * root.u; border-width: 0.5px; border-color: Palette.line;
+    background: #ffffff1a;
+    opacity: root.enabled ? 1 : 0.4;
+    accessible-role: slider;
+    accessible-label: "Overlap";
+    accessible-value: root.options.length > 0 ? "\{root.options[root.index]}" : "";
+    Text {
+        y: 11.7 * root.u; width: parent.width; horizontal-alignment: center;
+        text: root.options.length > 0 ? "\{root.options[root.index]}" : "";
+        font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.text;
+    }
+    TouchArea {
+        x: 140 * root.u; y: 3 * root.u; width: 26 * root.u; height: 24 * root.u;
+        enabled: root.enabled;
+        mouse-cursor: root.enabled ? pointer : default;
+        clicked => { root.reset(); }
+        Image {
+            source: @image-url("../assets/reset.svg");
+            x: 7.25 * root.u; y: 10.75 * root.u; width: 9.5 * root.u; height: 9.5 * root.u;
+        }
+    }
+    track := Rectangle {
+        x: 12.5 * root.u; y: 34.5 * root.u; width: 144 * root.u; height: 20 * root.u;
+        border-radius: 4 * root.u; background: #d4851de6;
+        property <int> last: max(1, root.options.length - 1);
+        property <length> span: self.width - 54 * root.u;
+        function pos(i: int) -> length {
+            return root.options.length <= 1 ? self.width / 2 : 27 * root.u + self.span * i / self.last;
+        }
+        for value[i] in root.options: Rectangle {
+            visible: i != root.index;
+            x: track.pos(i) - 2 * root.u; y: 8 * root.u;
+            width: 4 * root.u; height: 4 * root.u; border-radius: 2 * root.u;
+            background: #d9d9d966;
+        }
+        Rectangle {
+            x: track.pos(root.index) - 10.75 * root.u; y: -0.75 * root.u;
+            width: 21.5 * root.u; height: 21.5 * root.u; border-radius: 10.75 * root.u;
+            background: #ffffffcc; border-width: 0.5px; border-color: #d8c8a7;
+        }
+        TouchArea {
+            y: -8 * root.u; height: parent.height + 16 * root.u;
+            enabled: root.enabled;
+            mouse-cursor: root.enabled ? pointer : default;
+            property <bool> on-thumb;
+            property <bool> dragged;
+            function nearest(x: length) -> int {
+                return round(clamp((x - 27 * root.u) / track.span, 0, 1) * track.last);
+            }
+            pointer-event(event) => {
+                if event.kind == PointerEventKind.down && event.button == PointerEventButton.left {
+                    self.on-thumb = abs(self.mouse-x - track.pos(root.index)) <= 11 * root.u;
+                    self.dragged = false;
+                }
+            }
+            moved => {
+                if self.pressed && (self.dragged || abs(self.mouse-x - self.pressed-x) > 3px) {
+                    self.dragged = true;
+                    root.choose(self.nearest(self.mouse-x));
+                }
+            }
+            clicked => {
+                if !self.dragged && !self.on-thumb { root.choose(self.nearest(self.mouse-x)); }
+            }
+            double-clicked => {
+                if !self.dragged && self.on-thumb { root.reset(); }
+            }
+        }
+    }
+}
+
+export component PistonWindow inherits Window {
+    title: "Пистон";
+    // Taller than the 833 px Figma frame by the rows the Model list adds beyond six.
+    preferred-width: 693px; preferred-height: 833px + max(0, 26 + 37 * self.models.length - 256) * 1px;
+    min-width: 360px; min-height: 420px;
+    default-font-family: "Segoe UI";
+    background: #000000;
+
+    in property <string> file-label;
+    in property <bool> has-files;
+    in property <[TaskRow]> tasks;
+    in property <[ModelRow]> models;
+    in property <int> task-index;
+    in property <[int]> overlaps;
+    in property <int> overlap-index;
+    in property <bool> overlap-enabled;
+    in property <bool> advanced;
+    in property <bool> busy;
+    in property <bool> tta;
+    in property <bool> fp32;
+    in property <[string]> chunk-options;
+    in property <int> chunk-index;
+    in property <[string]> ensemble-options;
+    in property <int> ensemble-index;
+    /// At least two selected models share a stem.
+    in property <bool> ensemble-enabled;
+    in property <string> status;
+    /// Progress of the running pass, 0..1; negative while unknown.
+    in property <float> progress: -1;
+    in property <string> msst-path;
+    in property <string> models-path;
+    in property <string> results-path;
+    /// The startup screen (models and results folders) covers the window.
+    in property <bool> show-setup;
+    /// "7 of 10 models are here…" under the Models folder on the startup screen.
+    in property <string> models-note;
+    in property <bool> has-result;
+    in property <bool> has-log;
+    /// "Download all · 3.1 GB" while any model is missing, else empty.
+    in property <string> download-label;
+    /// A selected model is missing: Split downloads it first.
+    in property <bool> needs-download;
+    in property <string> split-label: "Split audio";
+    callback pick-files;
+    callback clear-files;
+    callback select-task(int);
+    callback select-model(int);
+    callback select-overlap(int);
+    callback reset-overlap;
+    callback toggle-tta;
+    callback set-precision(bool);
+    callback set-chunk(int);
+    callback set-ensemble(int);
+    /// 0: MSST folder, 1: models folder, 2: results folder.
+    callback pick-folder(int);
+    callback finish-setup;
+    callback split;
+    callback download;
+    callback stop;
+    callback open-result;
+    callback open-log;
+
+    // Larger type and controls once the window is maximised on a big screen.
+    property <float> k: self.width >= 1200px && self.height >= 1000px ? 1.2 : 1;
+    property <length> u: 1px * self.k;
+    property <bool> compact: self.width < 600px;
+    property <length> margin: 24 * self.u;
+    property <length> cw: self.width - 2 * self.margin;
+    property <length> gap: 37 * self.u;
+    property <length> lw: self.compact ? self.cw : floor(self.cw / 1px * 220 / 645) * 1px;
+    property <length> rx: self.compact ? self.margin : self.margin + self.lw + self.gap;
+    property <length> rw: self.compact ? self.cw : self.cw - self.lw - self.gap;
+
+    // Vertical rhythm. The bottom bar (Split audio and the two Open buttons) stays pinned;
+    // everything above scrolls when the window is short and the list panels grow when it is tall.
+    property <length> bar-h: 143.5 * self.u;
+    property <length> avail: self.height - self.bar-h;
+    // The Model list grows by one row (37) per model beyond what the 256 px panel holds.
+    property <length> model-rows-h: max(256, 26 + 37 * self.models.length) * self.u;
+    property <length> grow: self.model-rows-h - 256 * self.u;
+    property <length> content-base: (self.compact ? 1182 : 689) * self.u + self.grow;
+    property <length> extra: max(0px, self.avail - self.content-base);
+    property <length> panel-y: 257 * self.u;
+    property <length> model-head-y: self.compact ? 515.2 * self.u : 178.7 * self.u;
+    property <length> model-panel-y: self.model-head-y + 78.3 * self.u;
+    property <length> model-panel-h: self.model-rows-h + self.extra;
+    property <length> tasks-panel-h: self.compact ? 230 * self.u : self.model-panel-h;
+    property <length> sec-c: self.model-panel-y + self.model-panel-h + 28.2 * self.u;
+    property <length> overlap-y: self.sec-c + 61.3 * self.u;
+    property <length> ens-head-y: self.compact ? self.overlap-y + 95.2 * self.u : self.sec-c;
+    property <length> adv-y: self.ens-head-y + 61.3 * self.u;
+
+    Flickable {
+        x: 0; y: 0; width: parent.width; height: root.avail;
+        viewport-width: self.width;
+        viewport-height: max(self.height, root.content-base);
+
+        Text {
+            x: root.margin; y: 24 * root.u;
+            text: "Пистон"; font-size: 24 * root.u; color: Palette.text;
+        }
+
+        // Audio
+        Text { x: root.margin; y: 88.2 * root.u; text: "Audio"; font-size: 16 * root.u; color: Palette.text; }
+        Rectangle {
+            x: root.margin; y: 121.5 * root.u; width: root.cw; height: 33 * root.u;
+            border-radius: 7 * root.u; background: #50505066;
+            Image {
+                source: @image-url("../assets/audio-file.svg");
+                x: 6.5 * root.u; y: 11 * root.u; width: 11 * root.u; height: 11 * root.u;
+                opacity: root.has-files ? 1 : 0.5;
+            }
+            Text {
+                x: 26 * root.u; y: (parent.height - self.height) / 2;
+                width: pick.x - self.x - 12 * root.u;
+                text: root.has-files ? root.file-label : "Drop audio here";
+                font-size: 13 * root.u; overflow: elide;
+                color: root.has-files ? Palette.text : Palette.faint;
+            }
+            pick := Button {
+                x: parent.width - 106 * root.u; y: 4 * root.u;
+                width: 69 * root.u; height: 25 * root.u; radius: 7 * root.u;
+                fill: transparent; label: "Pick a file"; font-size: 12 * root.u;
+                enabled: !root.busy;
+                clicked => { root.pick-files(); }
+            }
+            Button {
+                x: parent.width - 29 * root.u; y: 4 * root.u;
+                width: 25 * root.u; height: 25 * root.u; radius: 7 * root.u;
+                fill: Palette.well; label: ""; accessible-label: "Clear";
+                enabled: !root.busy && root.has-files;
+                clicked => { root.clear-files(); }
+                Image {
+                    source: @image-url("../assets/close.svg");
+                    x: 8.5 * root.u; y: 8.5 * root.u; width: 8 * root.u; height: 8 * root.u;
+                    opacity: parent.enabled ? 1 : 0.4;
+                }
+            }
+        }
+
+        // What to split
+        Text { x: root.margin; y: 178.7 * root.u; text: "What to split"; font-size: 16 * root.u; color: Palette.text; }
+        Text {
+            x: root.margin; y: 211.9 * root.u; width: min(root.lw, 220 * root.u);
+            text: "Choose what you’d like to pull out of the track. The matching model is picked for you.";
+            font-size: Palette.caption-size * root.u; letter-spacing: Palette.caption-tracking * (root.u / 1px); wrap: word-wrap; color: Palette.text;
+        }
+        Rectangle {
+            x: root.margin; y: root.panel-y; width: root.lw; height: root.tasks-panel-h;
+            border-radius: 12 * root.u; background: Palette.panel;
+            border-width: 0.5px; border-color: Palette.line;
+            for task[i] in root.tasks: Rectangle {
+                x: 12 * root.u; y: (14.5 + 20 * i + (i >= 4 ? 41 : 0)) * root.u;
+                width: parent.width - 24 * root.u; height: 20 * root.u;
+                border-radius: 5 * root.u;
+                background: row.has-hover ? Palette.hover : transparent;
+                Text {
+                    x: (task.nested ? 22 : 12) * root.u; y: 2 * root.u;
+                    width: parent.width - self.x; overflow: elide;
+                    text: task.name; font-size: 12 * root.u;
+                    color: !task.available ? Palette.faint : i == root.task-index ? Palette.accent-text : Palette.text;
+                }
+                row := TouchArea {
+                    enabled: task.available && !root.busy;
+                    mouse-cursor: self.enabled ? pointer : default;
+                    clicked => { root.select-task(i); }
+                }
+            }
+        }
+
+        // Model
+        model-head := Text { x: root.rx; y: root.model-head-y; text: "Model"; font-size: 16 * root.u; color: Palette.text; }
+        if root.download-label != "" && !root.busy: Rectangle {
+            x: root.rx + root.rw - 12.5 * root.u - self.width;
+            y: root.model-head-y + (model-head.height - self.height) / 2;
+            width: dl-text.preferred-width + 14 * root.u; height: 18 * root.u;
+            border-radius: 4 * root.u; border-width: 0.25px; border-color: Palette.line;
+            background: dl-area.pressed ? Palette.press : dl-area.has-hover ? Palette.hover : Palette.well;
+            accessible-role: button;
+            accessible-label: root.download-label;
+            accessible-action-default => { root.download(); }
+            dl-text := Text {
+                x: 7 * root.u; y: (parent.height - self.height) / 2;
+                text: root.download-label; font-size: 10 * root.u;
+                letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.accent-text;
+            }
+            dl-area := TouchArea { mouse-cursor: pointer; clicked => { root.download(); } }
+        }
+        Text {
+            x: root.rx; y: root.model-head-y + 33.2 * root.u; width: min(root.rw, 220 * root.u);
+            text: "Each model returns its own set of stems. Shift‑click to run several in a row.";
+            font-size: Palette.caption-size * root.u; letter-spacing: Palette.caption-tracking * (root.u / 1px); wrap: word-wrap; color: Palette.text;
+        }
+        Rectangle {
+            x: root.rx; y: root.model-panel-y; width: root.rw; height: root.model-panel-h;
+            border-radius: 12 * root.u; background: Palette.panel;
+            border-width: 0.5px; border-color: Palette.line;
+            for model[i] in root.models: Rectangle {
+                x: 12 * root.u; y: (13 + 37 * i) * root.u;
+                width: parent.width - 24 * root.u; height: 37 * root.u;
+                border-radius: 6 * root.u;
+                background: choice.has-hover ? Palette.hover : transparent;
+                size-tag := Text {
+                    x: parent.width - 12 * root.u - self.width; y: 6 * root.u;
+                    text: model.missing; font-size: 10 * root.u;
+                    letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.faint;
+                }
+                Text {
+                    x: 12 * root.u; y: 4 * root.u; overflow: elide;
+                    width: size-tag.x - self.x - (model.missing != "" ? 8 * root.u : 0px);
+                    text: model.name; font-size: 12 * root.u;
+                    color: model.selected ? Palette.accent-text : model.missing != "" ? Palette.muted : Palette.text;
+                }
+                Text {
+                    x: 12 * root.u; y: 21 * root.u; width: parent.width - 24 * root.u; overflow: elide;
+                    text: model.detail; font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.muted;
+                }
+                choice := TouchArea {
+                    enabled: !root.busy;
+                    mouse-cursor: self.enabled ? pointer : default;
+                    clicked => { root.select-model(i); }
+                }
+            }
+        }
+
+        // Quality & Performance
+        Text { x: root.margin; y: root.sec-c; text: "Quality & Performance"; font-size: 16 * root.u; color: Palette.text; }
+        Text { x: root.margin; y: root.sec-c + 33.3 * root.u; text: "Overlap"; font-size: 12 * root.u; color: Palette.text; }
+        OverlapControl {
+            x: root.margin; y: root.overlap-y; u: root.u;
+            options: root.overlaps; index: root.overlap-index;
+            enabled: root.overlap-enabled && !root.busy;
+            choose(i) => { root.select-overlap(i); }
+            reset => { root.reset-overlap(); }
+        }
+
+        // Ensemble mode
+        ens-head := Text { x: root.rx; y: root.ens-head-y; text: "Ensemble mode"; font-size: 16 * root.u; color: Palette.text; }
+        // How the stems of the selected models are combined; lines up with the Advanced dropdowns.
+        Dropdown {
+            property <bool> live: root.ensemble-enabled && !root.busy;
+            x: root.rx + root.rw - 12.5 * root.u - self.width;
+            y: root.ens-head-y + (ens-head.height - self.height) / 2;
+            u: root.u; options: root.ensemble-options; current: root.ensemble-index;
+            enabled: self.live; opacity: self.live ? 1 : 0.4;
+            accessible-label: "Ensemble mode";
+            chosen(i) => { root.set-ensemble(i); }
+        }
+        Text { x: root.rx; y: root.ens-head-y + 33.3 * root.u; text: "Advanced"; font-size: 12 * root.u; color: Palette.text; }
+        Rectangle {
+            x: root.rx; y: root.adv-y; width: root.rw; height: 86.5 * root.u;
+            border-radius: 16 * root.u; background: #0000000d;
+            border-width: 0.5px; border-color: Palette.line;
+            property <bool> live: root.advanced && !root.busy;
+            Text { x: 12.5 * root.u; y: 17.25 * root.u - self.height / 2; text: "TTA"; font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.text; }
+            Text { x: 12.5 * root.u; y: 43.25 * root.u - self.height / 2; text: "Precision"; font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.text; }
+            Text { x: 12.5 * root.u; y: 69.25 * root.u - self.height / 2; text: "Chunk length"; font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.text; }
+
+            tta-state := Text {
+                x: parent.width - 13.5 * root.u - self.width; y: 17.25 * root.u - self.height / 2;
+                text: root.tta ? "On" : "Off"; font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.text;
+                opacity: parent.live ? 1 : 0.4;
+            }
+            Rectangle {
+                x: tta-state.x - 26 * root.u; y: 8.5 * root.u;
+                width: 17.5 * root.u; height: 17.5 * root.u; border-radius: 2.5 * root.u;
+                background: tta-area.has-hover && parent.live ? Palette.hover : Palette.well;
+                border-width: 0.25px; border-color: Palette.line;
+                opacity: parent.live ? 1 : 0.4;
+                if root.tta: Image {
+                    source: @image-url("../assets/check.svg");
+                    x: 5.75 * root.u; y: 6.25 * root.u; width: 6 * root.u; height: 5 * root.u;
+                }
+            }
+            tta-area := TouchArea {
+                x: tta-state.x - 30 * root.u; y: 4 * root.u;
+                width: parent.width - self.x - 6 * root.u; height: 26 * root.u;
+                enabled: parent.live;
+                mouse-cursor: self.enabled ? pointer : default;
+                clicked => { root.toggle-tta(); }
+            }
+            Dropdown {
+                x: parent.width - 12.5 * root.u - self.width; y: 34 * root.u; u: root.u;
+                options: ["Default", "FP32"]; current: root.fp32 ? 1 : 0;
+                enabled: parent.live; opacity: parent.live ? 1 : 0.4;
+                chosen(i) => { root.set-precision(i == 1); }
+            }
+            Dropdown {
+                x: parent.width - 12.5 * root.u - self.width; y: 60 * root.u; u: root.u;
+                options: root.chunk-options; current: root.chunk-index;
+                enabled: parent.live; opacity: parent.live ? 1 : 0.4;
+                chosen(i) => { root.set-chunk(i); }
+            }
+        }
+    }
+
+    public function show-settings() { settings-menu.show(); }
+
+    // Pinned bottom bar
+    property <length> bar-y: self.height - self.bar-h;
+    if root.status != "": Text {
+        x: root.margin; y: root.bar-y + 7 * root.u; width: root.cw;
+        text: root.status; font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.muted; overflow: elide;
+    }
+    Button {
+        x: root.margin; y: root.bar-y + 28.25 * root.u;
+        width: root.cw - 52 * root.u; height: 39.5 * root.u;
+        accent: !root.busy; label: root.busy ? "Stop" : root.split-label; font-size: 14 * root.u;
+        progress: root.busy ? max(root.progress, 0) : -1;
+        enabled: root.busy || root.has-files || root.needs-download;
+        clicked => { if root.busy { root.stop(); } else { root.split(); } }
+    }
+    settings := Button {
+        x: root.width - root.margin - 40 * root.u; y: root.bar-y + 28 * root.u;
+        width: 40 * root.u; height: 40 * root.u; label: ""; accessible-label: "Settings";
+        clicked => { root.show-settings(); }
+        Image {
+            source: @image-url("../assets/settings.svg");
+            x: 11 * root.u; y: 11 * root.u; width: 18 * root.u; height: 18 * root.u;
+        }
+        settings-menu := PopupWindow {
+            close-policy: close-on-click-outside;
+            width: min(root.cw, 360 * root.u);
+            x: parent.width - self.width; y: -card.preferred-height - 8 * root.u;
+            card := Rectangle {
+                background: #161616; border-radius: 12 * root.u;
+                border-width: 0.5px; border-color: Palette.line;
+                VerticalLayout {
+                    padding: 12 * root.u; spacing: 10 * root.u;
+                    for row[i] in [
+                        { title: "MSST folder", path: root.msst-path },
+                        { title: "Models folder", path: root.models-path },
+                        { title: "Results folder", path: root.results-path },
+                    ]: HorizontalLayout {
+                        spacing: 10 * root.u;
+                        VerticalLayout {
+                            alignment: center; spacing: 2 * root.u;
+                            Text { text: row.title; font-size: 12 * root.u; color: Palette.text; }
+                            Text { text: row.path; font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.muted; overflow: elide; }
+                        }
+                        Button {
+                            width: 64 * root.u; height: 25 * root.u; radius: 7 * root.u;
+                            fill: transparent; label: "Change"; font-size: 12 * root.u;
+                            enabled: !root.busy;
+                            clicked => { root.pick-folder(i); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+    Button {
+        x: root.margin; y: root.bar-y + 80 * root.u;
+        width: root.cw - 170 * root.u; height: 39.5 * root.u;
+        label: "Open last result"; font-size: 14 * root.u;
+        enabled: root.has-result;
+        clicked => { root.open-result(); }
+    }
+    Button {
+        x: root.width - root.margin - 158 * root.u; y: root.bar-y + 80 * root.u;
+        width: 158 * root.u; height: 39.5 * root.u;
+        label: "Open last session"; font-size: 14 * root.u;
+        enabled: root.has-log;
+        clicked => { root.open-log(); }
+    }
+    // Startup screen: where the models live and where the stems go. It covers the
+    // main screen until Continue; the same rows as the Audio field.
+    if root.show-setup: Rectangle {
+        background: #000000;
+        TouchArea { }
+        Text {
+            x: root.margin; y: 24 * root.u;
+            text: "Пистон"; font-size: 24 * root.u; color: Palette.text;
+        }
+        for row[i] in [
+            { title: "Models", note: root.models-note, path: root.models-path, which: 1 },
+            { title: "Results", note: "Stems are saved here as track_stem.wav, for example Kubrik_vocals.wav.", path: root.results-path, which: 2 },
+        ]: Rectangle {
+            x: 0; y: (88.2 + 135.5 * i) * root.u; width: root.width; height: 111.3 * root.u;
+            Text { x: root.margin; y: 0; text: row.title; font-size: 16 * root.u; color: Palette.text; }
+            Text {
+                x: root.margin; y: 33.2 * root.u; width: min(root.cw, 220 * root.u);
+                text: row.note;
+                font-size: Palette.caption-size * root.u; letter-spacing: Palette.caption-tracking * (root.u / 1px); wrap: word-wrap; color: Palette.text;
+            }
+            Rectangle {
+                x: root.margin; y: 78.3 * root.u; width: root.cw; height: 33 * root.u;
+                border-radius: 7 * root.u; background: #50505066;
+                Image {
+                    source: @image-url("../assets/folder.svg");
+                    x: 6.5 * root.u; y: 11 * root.u; width: 11 * root.u; height: 11 * root.u;
+                }
+                Text {
+                    x: 26 * root.u; y: (parent.height - self.height) / 2;
+                    width: change.x - self.x - 12 * root.u;
+                    text: row.path; font-size: 13 * root.u; overflow: elide; color: Palette.text;
+                }
+                change := Button {
+                    x: parent.width - 73 * root.u; y: 4 * root.u;
+                    width: 69 * root.u; height: 25 * root.u; radius: 7 * root.u;
+                    fill: transparent; label: "Change"; font-size: 12 * root.u;
+                    clicked => { root.pick-folder(row.which); }
+                }
+            }
+        }
+        Text {
+            x: root.margin; y: root.bar-y + 59 * root.u; width: root.cw;
+            text: "Both folders can be changed later in Settings.";
+            font-size: 10 * root.u; letter-spacing: Palette.small-tracking * (root.u / 1px); color: Palette.muted; overflow: elide;
+        }
+        Button {
+            // Where the Open buttons sit on the main screen: 24 px above the bottom edge.
+            x: root.margin; y: root.bar-y + 80 * root.u;
+            width: root.cw; height: 39.5 * root.u;
+            accent: true; label: "Continue"; font-size: 14 * root.u;
+            clicked => { root.finish-setup(); }
+        }
+    }
+}

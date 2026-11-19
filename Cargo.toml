@@ -1,0 +1,12 @@
+[package]
+name = "msst-gui"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+slint = { version = "=1.15.1", default-features = false, features = ["std", "backend-winit", "renderer-skia", "compat-1-2", "accessibility", "unstable-winit-030"] }
+rfd = { version = "0.15.4", default-features = false }
+
+[build-dependencies]
+slint-build = "=1.15.1"
+

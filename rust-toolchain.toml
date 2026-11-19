@@ -1,0 +1,3 @@
+[toolchain]
+# Same version as build.cmd and CI; rustup installs it on the first cargo call.
+channel = "1.99.1"
