@@ -30,3 +30,6 @@ __pycache__/
 .idea/
 .DS_Store
 Thumbs.db
+
+# Archives for sending the app around (share the repo or git archive instead)
+*.zip

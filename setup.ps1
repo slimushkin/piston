@@ -33,7 +33,19 @@ if ($uv) {
 }
 & $uv --version; Check "uv"
 
+function Runs($exe) {
+    # A venv copied from another computer still has Scripts\python.exe, but it points at a
+    # Python that does not exist here ("No Python at ..."). Continue: a failing native command
+    # must not stop the script.
+    $ErrorActionPreference = "Continue"
+    try { & $exe -c "import sys" *> $null; return $LASTEXITCODE -eq 0 } catch { return $false }
+}
+
 Step "Python 3.12 venv in work\msst-env"
+if ((Test-Path $Python) -and -not (Runs $Python)) {
+    Write-Host "work\msst-env does not start on this computer (copied from another one?); making a new one" -ForegroundColor Yellow
+    Remove-Item -Recurse -Force $Venv
+}
 if (Test-Path $Python) {
     Write-Host "already there"
 } else {
