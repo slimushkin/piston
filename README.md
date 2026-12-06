@@ -67,6 +67,13 @@ build.cmd            :: debug, target\debug\msst-gui.exe
 build.cmd --release  :: release, no console window
 ```
 
+The icon is `assets/icon.svg` (the logo on a white tile). The window takes it straight from the SVG; the exe gets `assets/piston.res`, which `build.rs` hands to the linker, so a build needs no resource compiler. After changing the icon, regenerate and commit both files:
+
+```bat
+work\msst-env\Scripts\python tools\make_icon.py          :: icon.svg -> assets\piston.ico
+rc /nologo /fo assets\piston.res assets\piston.rc        :: inside the MSVC environment
+```
+
 ## Design
 
 The layout follows the Figma frame `Frame 62.svg` / `Frame 60.png` (exported @2x, 1386 × 1665). All sizes in `ui/piston.slint` are the Figma values divided by two; the window opens at 693 × 833. Above 1200 × 1000 the whole interface scales by 1.2; below 600 px wide the columns stack.

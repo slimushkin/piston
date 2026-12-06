@@ -1,6 +1,6 @@
 # Rust builds
 /target/
-/Piston.exe
+/Piston*.exe
 *.log
 
 # Python environment, MSST source and caches (setup.ps1 recreates them)

@@ -210,6 +210,8 @@ component OverlapControl inherits Rectangle {
 
 export component PistonWindow inherits Window {
     title: "Пистон";
+    // Title bar and taskbar icon; the exe icon is assets/piston.res (see build.rs).
+    icon: @image-url("../assets/icon.svg");
     // Taller than the 833 px Figma frame by the rows the Model list adds beyond six.
     preferred-width: 693px; preferred-height: 833px + max(0, 26 + 37 * self.models.length - 256) * 1px;
     min-width: 360px; min-height: 420px;
