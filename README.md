@@ -11,7 +11,7 @@ setup.cmd            :: Python 3.12 venv with torch + CUDA, MSST source (about 4
 build.cmd --release  :: or take Piston.exe from a release and put it next to backend\
 ```
 
-`setup.cmd` runs `setup.ps1`: it installs [uv](https://docs.astral.sh/uv/) if needed, creates `work\msst-env` from `backend\requirements.txt` plus torch 2.8 (cu126) and downloads ZFTurbo MSST at the commit pinned in the script. Running it again only fixes what is missing. Models are fetched from the app (**Download all**, 2.9 GB). Building needs Rust (rustup picks 1.99.1 from `rust-toolchain.toml`) and the MSVC 2022 Build Tools.
+`setup.cmd` runs `setup.ps1`: it installs [uv](https://docs.astral.sh/uv/) if needed, creates `work\msst-env` from `backend\requirements.txt` plus torch 2.8 (cu126) and downloads ZFTurbo MSST at the commit pinned in the script. Running it again only fixes what is missing. Models are fetched from the app (**Download all**, 3.5 GB). Building needs Rust (rustup picks 1.99.1 from `rust-toolchain.toml`) and the MSVC 2022 Build Tools.
 
 Pull requests are welcome; `AGENTS.md` has the rules and commands for people and coding agents.
 
@@ -44,7 +44,7 @@ Models stay in `E:\models` when that folder exists, otherwise in `models` next t
 
 ## Models download
 
-Models that are not downloaded show their size in the Model list, and **Download all · 2.9 GB** appears next to the Model heading. If a selected model is missing, the main button reads **Download & split** (or **Download models** without audio): it fetches just those models, then splits. Progress and Stop work as for a run.
+Models that are not downloaded show their size in the Model list, and **Download all · 3.5 GB** appears next to the Model heading. If a selected model is missing, the main button reads **Download & split** (or **Download models** without audio): it fetches just those models, then splits. Progress and Stop work as for a run.
 
 `fetch_models.py` downloads into `<file>.part`, resumes it after Stop or a dropped connection, checks SHA-256 and only then renames the file. Sources: Leap Xe from Hugging Face `pcunwa/BS-Roformer-Leap`, SW Fixed from `enerjazzer/BS-ROFO-SW-Fixed`, ViperX, BVE-4B, 6_HP Karaoke and MelBand Karaoke from the UVR release `TRvlvr/model_repo`, Karaoke anvuew from `anvuew/karaoke_bs_roformer`, Karaoke frazer & becruily from `becruily/bs-roformer-karaoke`, Dereverb from `anvuew/dereverb_bs_roformer` (anvuew models are GPL-3.0). Sizes are listed both in `fetch_models.py` and `Model::download_size` in `src/main.rs`; change them together. It uses the certifi CA bundle because Python's OpenSSL does not fetch GitHub's intermediate certificate.
 
