@@ -1,6 +1,7 @@
 # Sets up the Python side of Piston next to this script:
 #   work\msst-env      Python 3.12 venv with torch 2.8 (CUDA 12.6) and backend\requirements.txt
 #   work\msst-source   ZFTurbo Music-Source-Separation-Training at the pinned commit
+#   work\deformer-source  Meta's DeFormer at the pinned commit (code and weights CC-BY-NC 4.0)
 # Safe to run again: finished steps are skipped, packages are only fixed up.
 # Models are not downloaded here; Download all in Piston fetches them.
 # Usage: setup.cmd (double-click), or powershell -ExecutionPolicy Bypass -File setup.ps1
@@ -8,6 +9,7 @@ $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"  # Invoke-WebRequest is many times slower with the progress bar
 
 $MsstCommit = "050cae7345f4ac1e1e27e066c2c5cdc0a2cdb679"
+$DeformerCommit = "5adac7a7b51dab825457565a207fcfaae3d838cd"
 $TorchVersion = "2.8.0"
 $Root = $PSScriptRoot
 $Work = Join-Path $Root "work"
@@ -63,23 +65,29 @@ Step "backend packages (backend\requirements.txt)"
 & $uv pip install --python $Python --no-deps -r (Join-Path $Root "backend\requirements.txt")
 Check "requirements install"
 
-Step "MSST source at $($MsstCommit.Substring(0, 7))"
-$source = Join-Path $Work "msst-source"
-$commitFile = Join-Path $Work "source-commit.txt"
-$current = if (Test-Path $commitFile) { (Get-Content $commitFile -Raw).Trim() } else { "" }
-if ((Test-Path (Join-Path $source "inference.py")) -and $current -eq $MsstCommit) {
-    Write-Host "already there"
-} else {
-    $zip = Join-Path $Work "msst-source.zip"
-    $unpacked = Join-Path $Work "msst-unpacked"
-    Invoke-WebRequest "https://github.com/ZFTurbo/Music-Source-Separation-Training/archive/$MsstCommit.zip" -OutFile $zip -UseBasicParsing
+function Get-Source($name, $repo, $commit, $folder, $marker, $commitFile) {
+    # GitHub's zip of one commit, unpacked into work\<folder>; skipped when that commit is there.
+    Step "$name source at $($commit.Substring(0, 7))"
+    $source = Join-Path $Work $folder
+    $file = Join-Path $Work $commitFile
+    $current = if (Test-Path $file) { (Get-Content $file -Raw).Trim() } else { "" }
+    if ((Test-Path (Join-Path $source $marker)) -and $current -eq $commit) {
+        Write-Host "already there"
+        return
+    }
+    $zip = Join-Path $Work "$folder.zip"
+    $unpacked = Join-Path $Work "$folder-unpacked"
+    Invoke-WebRequest "https://github.com/$repo/archive/$commit.zip" -OutFile $zip -UseBasicParsing
     if (Test-Path $unpacked) { Remove-Item -Recurse -Force $unpacked }
     Expand-Archive $zip $unpacked
     if (Test-Path $source) { Remove-Item -Recurse -Force $source }
     Move-Item (Get-ChildItem $unpacked -Directory | Select-Object -First 1).FullName $source
     Remove-Item -Recurse -Force $unpacked, $zip
-    Set-Content -Path $commitFile -Value $MsstCommit -Encoding ascii
+    Set-Content -Path $file -Value $commit -Encoding ascii
 }
+
+Get-Source "MSST" "ZFTurbo/Music-Source-Separation-Training" $MsstCommit "msst-source" "inference.py" "source-commit.txt"
+Get-Source "DeFormer" "facebookresearch/DeFormer" $DeformerCommit "deformer-source" "deformer\inference.py" "deformer-commit.txt"
 
 Step "Check"
 & $Python -c "import torch, audio_separator, librosa; print('torch', torch.__version__, '| CUDA:', torch.cuda.is_available())"

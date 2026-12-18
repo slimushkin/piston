@@ -6,10 +6,10 @@ Rules and commands for anyone changing this repo, people and coding agents alike
 
 - `src/main.rs`: the whole Rust side. The model list (`MODELS`, `Model::tag`, `Model::download_size`), running the Python backends, progress parsing, saving results, settings, the snapshot and autorun hooks, unit tests at the end.
 - `ui/piston.slint`: the whole interface. Sizes are the Figma values divided by two (`Frame 62.svg`, `Frame 60.png`).
-- `backend/`: Python side. `run.py` (MSST models and chains), `uvr_infer.py` (audio-separator, VR models), `ensemble_run.py`, `fetch_models.py` (download list with sizes and SHA-256), `configs/` (model YAMLs), `requirements.txt` (pinned, torch is installed by `setup.ps1`).
-- `work/` (not in git): the venv and the MSST source, made by `setup.cmd`. MSST stays unmodified; change behaviour in `backend/` instead.
+- `backend/`: Python side. `run.py` (MSST models and chains), `uvr_infer.py` (audio-separator, VR models), `deformer_infer.py` (Meta's DeFormer), `ensemble_run.py`, `fetch_models.py` (download list with sizes and SHA-256), `configs/` (model YAMLs), `requirements.txt` (pinned, torch is installed by `setup.ps1`).
+- `work/` (not in git): the venv and the MSST and DeFormer sources, made by `setup.cmd`. Both stay unmodified; change behaviour in `backend/` instead.
 
-A model is listed in three places that must agree: `MODELS` in `src/main.rs`, `MODELS` in `backend/run.py` (or `STEMS` in `backend/uvr_infer.py`) and the download list in `backend/fetch_models.py`. Download sizes live in both `fetch_models.py` and `Model::download_size`.
+A model is listed in three places that must agree: `MODELS` in `src/main.rs`, `MODELS` in `backend/run.py` (or `STEMS` in `backend/uvr_infer.py`, `MODELS` in `backend/deformer_infer.py`) and the download list in `backend/fetch_models.py`. Download sizes live in both `fetch_models.py` and `Model::download_size`.
 
 ## Commands (Windows)
 
@@ -24,7 +24,7 @@ Tests run inside the MSVC environment that `build.cmd` sets up:
 ```bat
 call "C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools\VC\Auxiliary\Build\vcvars64.bat"
 cargo test --locked
-work\msst-env\Scripts\python -m py_compile backend\run.py backend\uvr_infer.py backend\ensemble_run.py backend\fetch_models.py
+work\msst-env\Scripts\python -m py_compile backend\run.py backend\uvr_infer.py backend\deformer_infer.py backend\ensemble_run.py backend\fetch_models.py
 ```
 
 CI (`.github/workflows/ci.yml`) builds and tests on Windows and macOS for every pull request and compiles the Python files. It has no GPU, so it never runs a model.
@@ -63,5 +63,6 @@ Piston only works on Windows so far. The Rust code compiles on macOS (CI checks 
 | `setup.ps1` | uv venv, torch 2.8 + cu126 | a `setup.sh`: torch from PyPI (MPS on Apple Silicon), same `requirements.txt` if it resolves |
 | `backend/run.py` | stops when `torch.cuda` is missing; `torch.cuda.mem_get_info`, `OutOfMemoryError` | pick `mps` (or `cpu`) and skip the CUDA-only calls; check every model on MPS by ear |
 | `backend/uvr_infer.py` | audio-separator on CUDA, autocast off | check that the VR models give sound on MPS |
+| `backend/deformer_infer.py` | stops without CUDA; picks fp32 or bf16 by compute capability | `mps` device and a precision that works there; check by ear |
 
 `python()` in `src/main.rs` already looks for `work/msst-env/bin/python` outside Windows. Intel Macs have no GPU torch can use, so separation there runs on the CPU and takes tens of minutes per song.

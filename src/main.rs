@@ -25,6 +25,8 @@ enum Model {
     KaraokeAnvuew,
     KaraokeBecruily,
     Dereverb,
+    /// Meta's DeFormer-S: 12 instrument-family stems (`deformer_infer.py`).
+    DeformerS,
     /// Leap Xe, then Dereverb on its vocals (the Dry vocal task).
     DryVocal,
 }
@@ -42,6 +44,7 @@ impl Model {
             Self::KaraokeAnvuew => "karaoke-anvuew",
             Self::KaraokeBecruily => "karaoke-becruily",
             Self::Dereverb => "dereverb",
+            Self::DeformerS => "deformer-s",
             Self::DryVocal => "dry-vocal",
         }
     }
@@ -58,6 +61,7 @@ impl Model {
             Self::KaraokeAnvuew => "Karaoke anvuew",
             Self::KaraokeBecruily => "Karaoke frazer & becruily",
             Self::Dereverb => "Dereverb anvuew",
+            Self::DeformerS => "DeFormer-S",
             Self::DryVocal => "Leap Xe → Dereverb",
         }
     }
@@ -75,6 +79,7 @@ impl Model {
             Self::KaraokeAnvuew => "anvuew",
             Self::KaraokeBecruily => "becruily",
             Self::Dereverb => "dereverb",
+            Self::DeformerS => "deformer",
             Self::DryVocal => "leap-dereverb",
         }
     }
@@ -91,6 +96,7 @@ impl Model {
                 "Lead vocal · Karaoke mix with backing vocals"
             }
             Self::Dereverb => "Dry sound · Reverb · Works best on vocals",
+            Self::DeformerS => "12 stems: Strings · Wind · Guitars · Keys… · Slow",
             Self::DryVocal => "Dry vocal · Reverb · Instrumental",
         }
     }
@@ -119,6 +125,7 @@ impl Model {
                 "dereverb_bs_roformer_anvuew_sdr_22.5050.ckpt",
                 "dereverb_bs_roformer_anvuew.yaml",
             ),
+            Self::DeformerS => ("deformer_s.pt", ""),
             // A chain has no files of its own; see `parts`.
             Self::DryVocal => ("", ""),
         }
@@ -138,6 +145,7 @@ impl Model {
             Self::KaraokeAnvuew => &[Self::KaraokeAnvuew],
             Self::KaraokeBecruily => &[Self::KaraokeBecruily],
             Self::Dereverb => &[Self::Dereverb],
+            Self::DeformerS => &[Self::DeformerS],
         }
     }
 
@@ -155,6 +163,7 @@ impl Model {
             Self::KaraokeAnvuew => 204_486_925,
             Self::KaraokeBecruily => 204_436_907,
             Self::Dereverb => 204_496_717,
+            Self::DeformerS => 184_163_829,
             Self::DryVocal => self.parts().iter().map(|part| part.download_size()).sum(),
         }
     }
@@ -182,7 +191,8 @@ impl Model {
 
     fn overlap_values(self) -> &'static [u8] {
         match self {
-            Self::UvrBve | Self::UvrKaraoke => &[],
+            // DeFormer always overlaps its 4 s windows by half.
+            Self::UvrBve | Self::UvrKaraoke | Self::DeformerS => &[],
             _ => &[2, 4, 8],
         }
     }
@@ -199,11 +209,51 @@ impl Model {
             }
             Self::Dereverb => &["dry", "reverb"],
             Self::DryVocal => &["vocals", "instrumental", "dry", "reverb"],
+            // Stems that are silent in a track are not saved.
+            Self::DeformerS => &[
+                "drums",
+                "bass",
+                "vocals",
+                "piano",
+                "acoustic_guitar",
+                "electric_guitar",
+                "wind",
+                "pitched_percussion",
+                "keys",
+                "sitar",
+                "effects",
+                "strings",
+            ],
         }
     }
 
-    fn is_uvr(self) -> bool {
-        matches!(self, Self::UvrBve | Self::UvrKaraoke)
+    fn backend(self) -> Backend {
+        match self {
+            Self::UvrBve | Self::UvrKaraoke => Backend::Uvr,
+            Self::DeformerS => Backend::Deformer,
+            _ => Backend::Msst,
+        }
+    }
+}
+
+/// The Python script a model runs through (all of them live in `backend`).
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Backend {
+    /// `run.py`: MSST models and chains; the only one with TTA, precision and chunk settings.
+    Msst,
+    /// `uvr_infer.py`: audio-separator, VR models.
+    Uvr,
+    /// `deformer_infer.py`: Meta's DeFormer.
+    Deformer,
+}
+
+impl Backend {
+    fn script(self) -> &'static str {
+        match self {
+            Self::Msst => "run.py",
+            Self::Uvr => "uvr_infer.py",
+            Self::Deformer => "deformer_infer.py",
+        }
     }
 }
 
@@ -520,14 +570,14 @@ impl App {
             self.status = "Сначала выбери один или несколько аудиофайлов.".into();
             return;
         }
-        if !self.model.is_uvr() && !self.msst_dir.join("run.py").is_file() {
+        let backend = self.model.backend();
+        if !self.msst_dir.join("run.py").is_file() {
             self.status = "Не найдена папка MSST. Укажи папку, где лежит run.py.".into();
             return;
         }
-        if self.model.is_uvr() && !self.msst_dir.join("uvr_infer.py").is_file() {
+        if !self.msst_dir.join(backend.script()).is_file() {
             self.status =
-                "Не найден uvr_infer.py рядом с run.py. Обнови папку MSST из этого комплекта."
-                    .into();
+                format!("Не найден {} рядом с run.py. Обнови папку backend из этого комплекта.", backend.script());
             return;
         }
         let Some(python) = self.python() else { return };
@@ -547,9 +597,19 @@ impl App {
 
         let mut command = Command::new(&python);
         command.arg("-u");
-        if self.model.is_uvr() {
+        if backend == Backend::Deformer {
             command
-                .arg(self.msst_dir.join("uvr_infer.py"))
+                .arg(self.msst_dir.join(backend.script()))
+                .arg("--model")
+                .arg(self.model.cli_name())
+                .arg("--models")
+                .arg(&self.models_dir)
+                .arg("--output")
+                .arg(&staging)
+                .args(&self.files);
+        } else if backend == Backend::Uvr {
+            command
+                .arg(self.msst_dir.join(backend.script()))
                 .arg("--model")
                 .arg(self.model.cli_name())
                 .arg("--models")
@@ -582,11 +642,12 @@ impl App {
             }
             command.args(&self.files);
         }
-        // MSST draws one bar per file, three with TTA. UVR bars vary by architecture.
-        let passes = if self.model.is_uvr() {
-            0
-        } else {
-            self.files.len() * if self.tta { 3 } else { 1 } * self.model.parts().len()
+        // MSST draws one bar per file, three with TTA; DeFormer one per file. UVR bars vary
+        // by architecture.
+        let passes = match backend {
+            Backend::Uvr => 0,
+            Backend::Deformer => self.files.len(),
+            Backend::Msst => self.files.len() * if self.tta { 3 } else { 1 } * self.model.parts().len(),
         };
         self.job = Job::Model;
         self.launch(command, passes, self.model.label());
@@ -961,10 +1022,11 @@ const MODELS: &[Model] = &[
     Model::MelBandKaraoke,
     Model::UvrKaraoke,
     Model::Dereverb,
+    Model::DeformerS,
     Model::Instrumental,
     Model::DryVocal,
 ];
-const VISIBLE_MODELS: usize = 9;
+const VISIBLE_MODELS: usize = 10;
 
 /// Ensemble choices: label and `ensemble_run.py --method`. Index 0 is Off.
 const ENSEMBLE: &[(&str, &str)] = &[
@@ -986,6 +1048,7 @@ const TASKS: &[(&str, bool, Option<Model>)] = &[
     ("Instrumental", false, Some(Model::Instrumental)),
     ("Drums", true, Some(Model::SixStems)),
     ("Bass", true, Some(Model::SixStems)),
+    ("Strings & wind", true, Some(Model::DeformerS)),
     ("Synths", true, None),
 ];
 
@@ -1198,7 +1261,7 @@ impl Piston {
                 .unwrap_or(overlaps.len() / 2) as i32,
         );
         ui.set_overlap_enabled(!supported.is_empty());
-        ui.set_advanced(self.selected.clone().any(|index| !MODELS[index].is_uvr()));
+        ui.set_advanced(self.selected.clone().any(|index| MODELS[index].backend() == Backend::Msst));
         ui.set_busy(app.busy);
         ui.set_tta(app.tta);
         ui.set_fp32(app.fp32);

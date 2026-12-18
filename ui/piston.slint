@@ -290,13 +290,15 @@ export component PistonWindow inherits Window {
     // The Model list grows by one row (37) per model beyond what the 256 px panel holds.
     property <length> model-rows-h: max(256, 26 + 37 * self.models.length) * self.u;
     property <length> grow: self.model-rows-h - 256 * self.u;
-    property <length> content-base: (self.compact ? 1182 : 689) * self.u + self.grow;
+    // What to split grows by one row (20) per task beyond eight; only the stacked layout makes room.
+    property <length> task-grow: max(0, 20 * self.tasks.length - 160) * self.u;
+    property <length> content-base: (self.compact ? 1182 * self.u + self.task-grow : 689 * self.u) + self.grow;
     property <length> extra: max(0px, self.avail - self.content-base);
     property <length> panel-y: 257 * self.u;
-    property <length> model-head-y: self.compact ? 515.2 * self.u : 178.7 * self.u;
+    property <length> model-head-y: self.compact ? 515.2 * self.u + self.task-grow : 178.7 * self.u;
     property <length> model-panel-y: self.model-head-y + 78.3 * self.u;
     property <length> model-panel-h: self.model-rows-h + self.extra;
-    property <length> tasks-panel-h: self.compact ? 230 * self.u : self.model-panel-h;
+    property <length> tasks-panel-h: self.compact ? 230 * self.u + self.task-grow : self.model-panel-h;
     property <length> sec-c: self.model-panel-y + self.model-panel-h + 28.2 * self.u;
     property <length> overlap-y: self.sec-c + 61.3 * self.u;
     property <length> ens-head-y: self.compact ? self.overlap-y + 95.2 * self.u : self.sec-c;

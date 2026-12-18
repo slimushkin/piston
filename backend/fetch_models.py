@@ -49,6 +49,9 @@ WEIGHTS = [
     ("dereverb_bs_roformer_anvuew_sdr_22.5050.ckpt",
      "https://huggingface.co/anvuew/dereverb_bs_roformer/resolve/main/dereverb_bs_roformer_anvuew_sdr_22.5050.ckpt",
      204496717, "b4dfa4c4aa251c0afc303e5d512d904a1c2255e51d8d0dbfbddb18d740563d42"),
+    # Meta's DeFormer-S, CC-BY-NC 4.0 (non-commercial use only).
+    ("deformer_s.pt", "https://huggingface.co/facebook/DeFormer/resolve/main/deformer_s.pt", 184163829,
+     "b29e871046261030f0d8a589d7d5f6db57b5779897cd9c0c4ede0c9f18dd2718"),
 ]
 CHUNK = 1 << 20
 try:
